@@ -48,6 +48,7 @@ export default {
         uboTint: state.uboTint,
         gapTint: state.gapTint,
         infoTint: state.infoTint,
+        riskLow: { DEFAULT: risk.riskLow, border: risk.riskLowBorder, tint: risk.riskLowTint },
         riskMedium: { DEFAULT: risk.riskMedium, tint: risk.riskMediumTint },
         riskBlacklisted: risk.riskBlacklisted,
       },

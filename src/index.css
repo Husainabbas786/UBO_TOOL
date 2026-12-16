@@ -33,6 +33,9 @@
   --gap-tint: #fbe9e6;
 
   /* Country risk chips (tokens.ts `risk`); High reuses --coral. */
+  --risk-low: #5b6b7c;
+  --risk-low-border: #aebbc8;
+  --risk-low-tint: #f4f8fb;
   --risk-medium: #9a6200;
   --risk-medium-tint: #fdf3dc;
   --risk-blacklisted: #a4161a;

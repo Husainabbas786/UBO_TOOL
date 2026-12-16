@@ -100,14 +100,15 @@ export const SUB_FONT_SIZE = 11
 export const COUNTRY_FONT_SIZE = SUB_FONT_SIZE
 export const COUNTRY_LINE_HEIGHT = LINE_HEIGHT
 
-/** A risk chip at the end of the country line. Low has none. */
+/** A risk chip at the end of the country line, for every tier, Low included. */
 export const RISK_CHIP_FONT_SIZE = 9.5
 export const RISK_CHIP_HEIGHT = 14
 const RISK_CHIP_PAD_X = 6
 export const RISK_CHIP_GAP = 6
 
+/** 0 only when there is no rating to show (no country, or one not on the list). */
 export function riskChipWidth(risk: DisplayRisk | null): number {
-  if (risk === null || risk === 'Low') return 0
+  if (risk === null) return 0
   return Math.ceil(textWidth(risk, RISK_CHIP_FONT_SIZE) + RISK_CHIP_PAD_X * 2)
 }
 

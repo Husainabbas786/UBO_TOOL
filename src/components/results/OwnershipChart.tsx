@@ -51,11 +51,12 @@ function badgePalette(text: string) {
   return palette.roleBadge
 }
 
-/** The chip tiers, in the order the legend lists them. */
-const CHIP_TIERS: Array<Exclude<DisplayRisk, 'Low'>> = ['Medium', 'High', 'Blacklisted']
+/** The chip tiers, in the order the legend lists them: quietest first. */
+const CHIP_TIERS: DisplayRisk[] = ['Low', 'Medium', 'High', 'Blacklisted']
 
 /** What each chip means, in the legend. */
-const TIER_LEGEND: Record<Exclude<DisplayRisk, 'Low'>, string> = {
+const TIER_LEGEND: Record<DisplayRisk, string> = {
+  Low: 'Low country risk',
   Medium: 'Medium country risk',
   High: 'High country risk',
   Blacklisted: 'Blacklisted — onboarding not permitted',
@@ -67,7 +68,6 @@ const TIER_LEGEND: Record<Exclude<DisplayRisk, 'Low'>, string> = {
  * Meydan FZ company, and risk must not be read as any of those.
  */
 function RiskChipSvg({ risk, x, baseline }: { risk: DisplayRisk; x: number; baseline: number }) {
-  if (risk === 'Low') return null
   const colours = palette.riskChip[risk]
   const width = riskChipWidth(risk)
   const y = baseline - RISK_CHIP_HEIGHT + 3.5

@@ -52,8 +52,14 @@ export const state = {
 /**
  * Country risk, from Compliance's country risk list. Display only — a rating
  * never changes a calculation, and never blocks it. High reuses `accent.coral`, the existing caution
- * colour; the other two tiers need colours of their own:
+ * colour; the other tiers need colours of their own:
  *
+ * - `riskLow` — neutral grey on the field fill, the quietest chip on the page.
+ *   Most parties are Low, so the chip has to be there without competing with
+ *   the ones that matter. The text is `neutral.muted` taken one step darker:
+ *   muted itself is about 4.0:1 on the field fill, short of AA at chip size;
+ *   this is about 5.1:1. The border is lighter still, so the pill reads as a
+ *   pill without drawing the eye.
  * - `riskMedium` — a dark amber. Dark enough to read as text on its own tint
  *   (AA at chip size), and clearly apart from coral so Medium and High never
  *   blur together.
@@ -66,6 +72,9 @@ export const state = {
  * already say UBO, company and Meydan FZ company.
  */
 export const risk = {
+  riskLow: '#5B6B7C',
+  riskLowBorder: '#AEBBC8',
+  riskLowTint: neutral.field,
   riskMedium: '#9A6200',
   riskMediumTint: '#FDF3DC',
   riskBlacklisted: '#A4161A',
@@ -196,11 +205,13 @@ export const chart = {
   /** The country line under a party's name. */
   country: { text: '#6A7C8F', onTarget: '#FFFFFF' },
   /**
-   * Country risk chips, one per tier above Low (Low gets no chip). Literal hex
-   * mirroring `risk` and `accent.coral`, for the same export reason as the rest
-   * of this block.
+   * Country risk chips, one per tier: every country shows one, Low included.
+   * Literal hex mirroring `risk` and `accent.coral`, for the same export reason
+   * as the rest of this block.
    */
   riskChip: {
+    /* Field fill, a light grey border and muted text one step darker (AA). */
+    Low: { fill: '#F4F8FB', stroke: '#AEBBC8', text: '#5B6B7C' },
     Medium: { fill: '#FDF3DC', stroke: '#9A6200', text: '#9A6200' },
     /*
      * Coral border on the coral tint. The text is coral darkened one step:
