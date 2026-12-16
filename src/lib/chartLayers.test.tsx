@@ -13,6 +13,7 @@ import {
   TRUST_AND_NOMINEE_CASE,
   TRUST_CASE,
   TWO_PATHS_CASE,
+  UNREACHABLE_PULL_CASE,
   type LayerCase,
 } from '../engine/layerCases'
 import { SAMPLE_LINKS } from '../engine/sample'
@@ -45,6 +46,7 @@ const CASES: Record<string, LayerCase> = {
   'trust and nominee, three layers': { ...TRUST_AND_NOMINEE_CASE, management: BOARD },
   'training manual ABC FZ LLC': MANUAL_CASE,
   'the case dagre lifts': LIFTED_CASE,
+  'a company off the structure pulling on it': UNREACHABLE_PULL_CASE,
   'wide, with a nominee and management': {
     targetKey: 'abcd company',
     management: BOARD,
@@ -161,6 +163,20 @@ describe('every party sits on its own layer\u2019s row', () => {
     expect(centreOf(node('c co'))).toBe(centreOf(node('d co')))
     expect(centreOf(node('c co'))).toBeGreaterThan(centreOf(node('f co')))
     expect(layout.layers.total).toBe(4)
+  })
+
+  it('keeps a party on its row when a company off the structure pulls on it', () => {
+    const { layout } = drawn(UNREACHABLE_PULL_CASE)
+    const node = (key: string) => layout.nodes.find((candidate) => candidate.key === key)!
+    expect(layout.layers.rows.map((row) => row.text)).toEqual([
+      'Meydan FZ company',
+      'Layer 1',
+      'Layer 2',
+    ])
+    expect(node('p1').layer).toBe(1)
+    expect(centreOf(node('p1'))).toBe(centreOf(node('x1')))
+    expect(centreOf(node('p1'))).toBeGreaterThan(centreOf(node('a')))
+    expect(node('other co').layer).toBeNull()
   })
 
   it('gives management no layer, and no row', () => {

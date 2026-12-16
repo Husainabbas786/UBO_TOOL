@@ -200,16 +200,32 @@ export function rowLabelText(layer: number): string {
 }
 
 /**
- * How many rows an arrow spans. Given to dagre as the edge's minimum length,
- * every arrow between two parties with layers can then be drawn at exactly
- * that length, so every party lands on its own layer's row. An arrow touching
- * a party with no layer has no such claim and keeps dagre's default.
+ * How dagre should rank one arrow.
+ *
+ * `minlen` is the number of rows the arrow spans, so every arrow between two
+ * parties with layers can be drawn at exactly that length and every party
+ * lands on its own layer's row. An arrow touching a party with no layer (a
+ * company nobody connects to the Meydan FZ company) has no such claim and
+ * keeps dagre's default.
+ *
+ * `weight` makes those layered arrows the ones dagre will not stretch. Its
+ * ranking shortens the total length of all arrows, so an unlayered company
+ * owned from two different layers would otherwise pull the lower owner up off
+ * its row to shorten its own arrows. Weighted above the number of arrows in
+ * the chart, stretching a layered arrow always costs more than everything the
+ * unlayered ones could save. When every arrow is layered they all carry the
+ * same weight, which leaves dagre's ordering exactly as it was.
  */
-function rowsSpanned(layers: ReadonlyMap<string, number>, from: string, to: string): number {
+function rankingFor(
+  layers: ReadonlyMap<string, number>,
+  from: string,
+  to: string,
+  arrowCount: number,
+): { minlen: number; weight: number } {
   const top = layers.get(from)
   const bottom = layers.get(to)
-  if (top === undefined || bottom === undefined) return 1
-  return Math.max(1, top - bottom)
+  if (top === undefined || bottom === undefined) return { minlen: 1, weight: 1 }
+  return { minlen: Math.max(1, top - bottom), weight: arrowCount + 1 }
 }
 
 export function badgeWidth(text: string): number {
@@ -512,7 +528,7 @@ export function layoutChart(
 
   /*
    * Each party's layer, worked out from the graph — never read back from the
-   * drawing. The drawing is then made to agree with it (see rowsSpanned).
+   * drawing. The drawing is then made to agree with it (see rankingFor).
    * Left to its own ranking, dagre will lift a direct shareholder up to the
    * row of a party three layers up when that shortens enough arrows, and the
    * row labels would then be wrong.
@@ -603,7 +619,7 @@ export function layoutChart(
         width,
         height: LABEL_HEIGHT,
         labelpos: 'c',
-        minlen: rowsSpanned(layers, edge.ownerKey, edge.entityKey),
+        ...rankingFor(layers, edge.ownerKey, edge.entityKey, edgeList.length),
       },
       edge.name,
     )
@@ -740,8 +756,10 @@ export function layoutChart(
    *
    * Read from where the parties actually landed and checked, not assumed:
    * every party on a layer must share one centre line, and each layer must sit
-   * above the one below it. If the drawing ever disagrees — only possible when
-   * the drawn arrows loop — the labels are left off rather than drawn wrong.
+   * above the one below it. If the drawing ever disagrees — which rankingFor
+   * rules out unless the drawn arrows loop, as with two people each holding
+   * shares as nominee for the other — the labels are left off rather than
+   * drawn wrong. The badge's count still stands.
    */
   const rowCentre = new Map<number, number>()
   let rowsTrue = true

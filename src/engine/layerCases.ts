@@ -145,6 +145,25 @@ export const MANUAL_CASE: LayerCase = {
 }
 
 /**
+ * A second company, Other Co, that nobody connects to the Meydan FZ company,
+ * owned by parties on two different layers. It has no layer of its own, but
+ * its three arrows still pull on the drawing: lifting P1 a row would shorten
+ * them, at the cost of stretching P1's own arrow into T Co.
+ */
+export const UNREACHABLE_PULL_CASE: LayerCase = {
+  targetKey: 't co',
+  links: [
+    owns('P1', 'individual', 50, 'T Co'),
+    owns('X1', 'company', 50, 'T Co'),
+    owns('A', 'individual', 50, 'X1'),
+    owns('B', 'individual', 50, 'X1'),
+    owns('P1', 'individual', 20, 'Other Co'),
+    owns('A', 'individual', 40, 'Other Co'),
+    owns('B', 'individual', 40, 'Other Co'),
+  ],
+}
+
+/**
  * The structure dagre's own ranking gets wrong. C Co is a direct shareholder
  * (Layer 1), but its three owners also own F Co three layers up; left to
  * itself dagre shortens their three arrows by lifting C Co onto F Co's row.
