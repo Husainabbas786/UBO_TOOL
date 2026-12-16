@@ -16,3 +16,6 @@ dist-ssr
 .DS_Store
 *.suo
 *.sw?
+
+# Scratch copy of an old commit, used to compare builds. Never committed.
+.oldbuild/
