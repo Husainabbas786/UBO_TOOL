@@ -115,3 +115,20 @@
 .exporting [data-export-scroll] {
   overflow: visible !important;
 }
+
+/*
+ * The block itself, while it is being captured.
+ *
+ * It grows to fit its widest content — never narrower than it is on screen —
+ * so a chart wider than the card takes the card with it. Left at its screen
+ * width, the title's rule stopped where the card used to end and the chart's
+ * white background painted over the card's right-hand border, both visible in
+ * the export. The card's frame is dropped too: the export is the block on a
+ * plain white sheet, whatever its width.
+ */
+.exporting {
+  width: fit-content !important;
+  min-width: 100% !important;
+  border: none !important;
+  border-radius: 0 !important;
+}
