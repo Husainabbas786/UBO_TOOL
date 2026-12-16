@@ -1,8 +1,10 @@
 import * as dagre from 'dagre'
 import {
+  countLayers,
   entityKindLabel,
   formatPercent,
   isNonCommercial,
+  partyLayers,
   type CalculationResult,
   type EntityKind,
   type PartyType,
@@ -39,6 +41,12 @@ export interface ChartNode {
   risk: DisplayRisk | null
   /** Second line in the box: the target's label, the kind, or the effective %. */
   subLabel: string | null
+  /**
+   * Steps from this party down to the Meydan FZ company (see engine/layers),
+   * which is also the row it is drawn on. Null for management, and for a party
+   * with no route to the company.
+   */
+  layer: number | null
   x: number
   y: number
   width: number
@@ -73,12 +81,42 @@ export interface ChartConnector {
   points: Array<{ x: number; y: number }>
 }
 
+/** A box on the chart that is not a party: the layers badge, or a row label. */
+export interface ChartRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** "Layer 2" at the left of a row, or "Meydan FZ company" on the bottom one. */
+export interface ChartRowLabel extends ChartRect {
+  layer: number
+  text: string
+  /** The row's centre line, where every party on the row is centred too. */
+  centreY: number
+}
+
+export interface ChartLayers {
+  /** The structure's total — the highest layer of any party. */
+  total: number
+  /** "Layers: 2", top left of the chart. */
+  badge: ChartRect & { text: string }
+  /**
+   * One label per row, bottom row first. Empty only if the drawing could not
+   * put every party on its own layer's row (a loop in the drawn arrows): a
+   * label is never drawn unless it is true for everybody on its row.
+   */
+  rows: ChartRowLabel[]
+}
+
 export interface ChartLayout {
   width: number
   height: number
   nodes: ChartNode[]
   edges: ChartEdge[]
   connectors: ChartConnector[]
+  layers: ChartLayers
 }
 
 /** Dagre returns fractional positions; snapping to whole pixels keeps strokes
@@ -140,6 +178,39 @@ const BADGE_PAD_X = 9
 const BADGE_GAP = 4
 const BADGE_RIGHT_INSET = 4
 const BADGE_OVERHANG = 9
+
+/*
+ * Layers. The badge gets a band of its own above the drawing: role badges
+ * overhang the top row, so it cannot share that space. The row labels get a
+ * gutter of their own to the left of everything, so they can never touch a
+ * box, an arrow or a percentage, and the management lane is on the far side.
+ */
+export const LAYERS_BADGE_FONT_SIZE = 12
+export const LAYERS_BADGE_HEIGHT = 22
+const LAYERS_BADGE_PAD_X = 11
+const LAYERS_BADGE_GAP = 14
+export const ROW_LABEL_FONT_SIZE = 11
+/** The row label's text box, for clearance: cap height plus descenders. */
+export const ROW_LABEL_HEIGHT = 14
+const ROW_LABEL_GAP = 24
+
+/** The text at the left of a row. */
+export function rowLabelText(layer: number): string {
+  return layer === 0 ? 'Meydan FZ company' : `Layer ${layer}`
+}
+
+/**
+ * How many rows an arrow spans. Given to dagre as the edge's minimum length,
+ * every arrow between two parties with layers can then be drawn at exactly
+ * that length, so every party lands on its own layer's row. An arrow touching
+ * a party with no layer has no such claim and keeps dagre's default.
+ */
+function rowsSpanned(layers: ReadonlyMap<string, number>, from: string, to: string): number {
+  const top = layers.get(from)
+  const bottom = layers.get(to)
+  if (top === undefined || bottom === undefined) return 1
+  return Math.max(1, top - bottom)
+}
 
 export function badgeWidth(text: string): number {
   return Math.ceil(textWidth(text, BADGE_FONT_SIZE) + BADGE_PAD_X * 2)
@@ -402,9 +473,11 @@ function pairEdges(result: CalculationResult): PairEdge[] {
 }
 
 /**
- * Positions the ownership graph top-down with dagre. Individuals fall at the top
- * and the target at the bottom on their own, because individuals have nothing
- * flowing into them and the target has nothing flowing out.
+ * Positions the ownership graph top-down with dagre, one row per layer: the
+ * Meydan FZ company on the bottom row, its direct shareholders on the row
+ * above, and so on up. Each party's row is its layer, worked out by the engine
+ * (engine/layers), so the "Layer N" label at the left of a row is true for
+ * everybody drawn on it.
  *
  * No ownership maths happens here: every percentage comes from the engine's
  * result, and every node comes from the engine's de-duplicated graph.
@@ -436,6 +509,16 @@ export function layoutChart(
   }
 
   const edgeList = pairEdges(result)
+
+  /*
+   * Each party's layer, worked out from the graph — never read back from the
+   * drawing. The drawing is then made to agree with it (see rowsSpanned).
+   * Left to its own ranking, dagre will lift a direct shareholder up to the
+   * row of a party three layers up when that shortens enough arrows, and the
+   * row labels would then be wrong.
+   */
+  const layers = partyLayers(result.graph, result.target.key)
+  const totalLayers = countLayers(layers)
 
   // Measure first: dagre needs each box's real size to space the ranks.
   const nameWidth = NODE_MAX_WIDTH - TEXT_X - TEXT_PAD_RIGHT
@@ -516,7 +599,12 @@ export function layoutChart(
     graph.setEdge(
       edge.ownerKey,
       edge.entityKey,
-      { width, height: LABEL_HEIGHT, labelpos: 'c' },
+      {
+        width,
+        height: LABEL_HEIGHT,
+        labelpos: 'c',
+        minlen: rowsSpanned(layers, edge.ownerKey, edge.entityKey),
+      },
       edge.name,
     )
   }
@@ -647,6 +735,58 @@ export function layoutChart(
     extend(labelX - width / 2, labelY - LABEL_HEIGHT / 2, labelX + width / 2, labelY + LABEL_HEIGHT / 2)
   }
 
+  /*
+   * The row labels, at the centre line dagre gave each layer's row.
+   *
+   * Read from where the parties actually landed and checked, not assumed:
+   * every party on a layer must share one centre line, and each layer must sit
+   * above the one below it. If the drawing ever disagrees — only possible when
+   * the drawn arrows loop — the labels are left off rather than drawn wrong.
+   */
+  const rowCentre = new Map<number, number>()
+  let rowsTrue = true
+  for (const node of result.graph.nodes) {
+    const layer = layers.get(node.key)
+    if (layer === undefined) continue
+    const centre = graph.node(node.key).y
+    const seen = rowCentre.get(layer)
+    if (seen === undefined) rowCentre.set(layer, centre)
+    else if (Math.abs(seen - centre) > 0.5) rowsTrue = false
+  }
+  for (let layer = 1; layer <= totalLayers; layer += 1) {
+    const here = rowCentre.get(layer)
+    const below = rowCentre.get(layer - 1)
+    if (here === undefined || below === undefined || here >= below) rowsTrue = false
+  }
+
+  const rawRows = rowsTrue
+    ? [...rowCentre.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([layer, centre]) => {
+          const text = rowLabelText(layer)
+          return { layer, text, centre, width: Math.ceil(textWidth(text, ROW_LABEL_FONT_SIZE)) }
+        })
+    : []
+  const labelColumn = rawRows.reduce((widest, row) => Math.max(widest, row.width), 0)
+  const labelLeft = Number.isFinite(minX)
+    ? minX - (rawRows.length > 0 ? labelColumn + ROW_LABEL_GAP : 0)
+    : 0
+  for (const row of rawRows) {
+    extend(
+      labelLeft,
+      row.centre - ROW_LABEL_HEIGHT / 2,
+      labelLeft + row.width,
+      row.centre + ROW_LABEL_HEIGHT / 2,
+    )
+  }
+
+  const badgeText = `Layers: ${totalLayers}`
+  const layersBadgeWidth = Math.ceil(
+    textWidth(badgeText, LAYERS_BADGE_FONT_SIZE) + LAYERS_BADGE_PAD_X * 2,
+  )
+  const badgeTop = (Number.isFinite(minY) ? minY : 0) - LAYERS_BADGE_GAP - LAYERS_BADGE_HEIGHT
+  extend(labelLeft, badgeTop, labelLeft + layersBadgeWidth, badgeTop + LAYERS_BADGE_HEIGHT)
+
   const shiftX = Number.isFinite(minX) ? PADDING - minX : PADDING
   const shiftY = Number.isFinite(minY) ? PADDING - minY : PADDING
 
@@ -662,6 +802,7 @@ export function layoutChart(
       isTarget: node.key === result.target.key,
       isUbo: uboKeys.has(node.key),
       isManagement: false,
+      layer: layers.get(node.key) ?? null,
       badges: box.badges,
       country: box.country,
       countryLines: box.countryLines,
@@ -684,6 +825,7 @@ export function layoutChart(
       isTarget: false,
       isUbo: false,
       isManagement: true,
+      layer: null,
       badges: [],
       country: box.place.country,
       countryLines: box.place.lines,
@@ -723,11 +865,32 @@ export function layoutChart(
     }
   })
 
+  const rows: ChartRowLabel[] = rawRows.map((row) => ({
+    layer: row.layer,
+    text: row.text,
+    x: snap(labelLeft + shiftX),
+    y: snap(row.centre - ROW_LABEL_HEIGHT / 2 + shiftY),
+    width: row.width,
+    height: ROW_LABEL_HEIGHT,
+    centreY: snap(row.centre + shiftY),
+  }))
+
   return {
     width: Number.isFinite(maxX) ? Math.ceil(maxX - minX + PADDING * 2) : PADDING * 2,
     height: Number.isFinite(maxY) ? Math.ceil(maxY - minY + PADDING * 2) : PADDING * 2,
     nodes,
     edges,
     connectors,
+    layers: {
+      total: totalLayers,
+      badge: {
+        text: badgeText,
+        x: snap(labelLeft + shiftX),
+        y: snap(badgeTop + shiftY),
+        width: layersBadgeWidth,
+        height: LAYERS_BADGE_HEIGHT,
+      },
+      rows,
+    },
   }
 }

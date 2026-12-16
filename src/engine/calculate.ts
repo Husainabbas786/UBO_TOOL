@@ -1,5 +1,6 @@
 import { atLeast, round2 } from './format'
 import { entityKindLabel } from './kinds'
+import { countLayers, partyLayers } from './layers'
 import { beneficialOwnerKey, buildGraph, holdingsOf, normaliseName, ownersOf, toKey } from './normalize'
 import { validate } from './validate'
 import {
@@ -624,6 +625,7 @@ export function calculate(
     management,
     entityCount: graph.nodes.length,
     pathCount: paths.length,
+    layerCount: countLayers(partyLayers(graph, target.key)),
   }
 }
 

@@ -159,6 +159,18 @@ function describeGroup(group: RelatedPartyGroup, threshold: number): string {
   return `${heading}: ${sum} = ${formatPercent(group.totalPercent)}% — ${verdict}.`
 }
 
+/**
+ * The line that closes the Summary: what was considered, and how deep it goes.
+ * The layer count feeds the ERP risk rating, so it is stated here in words as
+ * well as on the chart.
+ */
+export function closingLine(result: CalculationResult): string {
+  const layers = result.layerCount
+  return `Considered ${result.entityCount} entities and ${result.pathCount} ownership paths across ${layers} ${
+    layers === 1 ? 'layer' : 'layers'
+  }. Multiple paths for the same owner are aggregated.`
+}
+
 export function SummaryBlock({
   result,
   countries,
@@ -378,10 +390,7 @@ export function SummaryBlock({
         </div>
       ) : null}
 
-      <p className="text-small text-muted">
-        Considered {result.entityCount} entities and {result.pathCount} ownership paths. Multiple
-        paths for the same owner are aggregated.
-      </p>
+      <p className="text-small text-muted">{closingLine(result)}</p>
     </div>
   )
 }

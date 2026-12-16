@@ -220,6 +220,16 @@ export const chart = {
     High: { fill: '#FBE9E6', stroke: '#D26153', text: '#B4473A' },
     Blacklisted: { fill: '#A4161A', stroke: '#A4161A', text: '#FFFFFF' },
   },
+  /**
+   * Layers. The badge takes the Summary's information styling — steel-blue
+   * border, pale-sky fill, navy text (8.7:1) — so it reads as a fact about the
+   * structure, not a risk chip. Row labels are muted one step darker, the Low
+   * chip's text colour: quiet beside the party names, still AA on white (5.5:1).
+   */
+  layers: {
+    badge: { fill: '#D2F0FC', stroke: '#6A9DBF', text: '#1F3F76' },
+    rowLabel: '#5B6B7C',
+  },
   surface: '#FFFFFF',
 } as const
 

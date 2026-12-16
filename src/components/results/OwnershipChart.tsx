@@ -11,6 +11,7 @@ import {
   COUNTRY_LINE_HEIGHT,
   layoutChart,
   LABEL_HEIGHT,
+  LAYERS_BADGE_FONT_SIZE,
   NAME_FONT_SIZE,
   NAME_LINE_HEIGHT,
   NODE_TEXT_X,
@@ -18,8 +19,10 @@ import {
   RISK_CHIP_GAP,
   RISK_CHIP_HEIGHT,
   riskChipWidth,
+  ROW_LABEL_FONT_SIZE,
   textWidth,
   type ChartEdge,
+  type ChartLayers,
   type ChartNode,
 } from '../../lib/chartLayout'
 import { BuildingGlyph, DeedGlyph, PersonGlyph } from './icons'
@@ -97,6 +100,54 @@ function RiskChipSvg({ risk, x, baseline }: { risk: DisplayRisk; x: number; base
   )
 }
 
+/**
+ * "Layers: 2" at the top left, and a label at the left of each row. Both are
+ * drawn inside the SVG in literal hex, so they go out with every PNG and PDF.
+ */
+function LayerMarks({ layers }: { layers: ChartLayers }) {
+  const { badge, rows } = layers
+  const tone = palette.layers
+  return (
+    <g>
+      <g data-layers-badge="">
+        <rect
+          x={badge.x + 0.5}
+          y={badge.y + 0.5}
+          width={badge.width - 1}
+          height={badge.height - 1}
+          rx={(badge.height - 1) / 2}
+          fill={tone.badge.fill}
+          stroke={tone.badge.stroke}
+          strokeWidth={1}
+        />
+        <text
+          x={badge.x + badge.width / 2}
+          y={badge.y + badge.height / 2 + 4}
+          textAnchor="middle"
+          fontSize={LAYERS_BADGE_FONT_SIZE}
+          fontWeight={600}
+          fill={tone.badge.text}
+        >
+          {badge.text}
+        </text>
+      </g>
+      {rows.map((row) => (
+        <text
+          key={row.layer}
+          data-layer-row={row.layer}
+          x={row.x}
+          y={row.centreY + 4}
+          fontSize={ROW_LABEL_FONT_SIZE}
+          fontWeight={500}
+          fill={tone.rowLabel}
+        >
+          {row.text}
+        </text>
+      ))}
+    </g>
+  )
+}
+
 /** The arrowhead colour has to be declared per tone, so each tone gets a marker. */
 const MARKERS: Array<{ id: string; tone: ChartEdge['tone'] }> = [
   { id: 'ubo-arrow', tone: 'ownership' },
@@ -160,6 +211,8 @@ export function OwnershipChart({
               </marker>
             ))}
           </defs>
+
+          <LayerMarks layers={layout.layers} />
 
           {/* The management branch. Plain grey, no arrowhead and no label: it
               says "attached to this company", not "owns a share of it". */}

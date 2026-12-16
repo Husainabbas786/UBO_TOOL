@@ -481,6 +481,12 @@ export interface CalculationResult {
   entityCount: number
   /** Total paths considered, for the summary note. */
   pathCount: number
+  /**
+   * How many layers the structure has: the longest chain of steps from any
+   * party down to the target (see engine/layers). Feeds the ERP risk rating;
+   * management never counts.
+   */
+  layerCount: number
 }
 
 /** Thrown when calculate() is handed a structure that does not validate. */
