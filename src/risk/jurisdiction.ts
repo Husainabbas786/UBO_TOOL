@@ -69,6 +69,13 @@ export interface JurisdictionLine {
 export interface JurisdictionRisk {
   /** Medium and above, highest tier first; empty tiers are left out. */
   tiers: Array<{ rating: Exclude<DisplayRisk, 'Low'>; parties: JurisdictionLine[] }>
+  /**
+   * Everybody not listed in `tiers` is Low, and there is at least one of them:
+   * the block can close with "All other parties: Low." False when any party
+   * has no rating (no country, or one not on the list), because the sentence
+   * would then claim something nobody checked.
+   */
+  othersLow: boolean
 }
 
 /** The Summary's "Jurisdiction risk" block, worked out from the result. */
@@ -90,7 +97,10 @@ export function jurisdictionRisk(
     if (lines.length > 0) tiers.push({ rating, parties: lines })
   }
 
-  return { tiers }
+  const othersLow =
+    parties.some((party) => party.risk === 'Low') && parties.every((party) => party.risk !== null)
+
+  return { tiers, othersLow }
 }
 
 export interface BlacklistedParty {

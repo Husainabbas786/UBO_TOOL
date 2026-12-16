@@ -177,7 +177,7 @@ describe('jurisdictionRisk', () => {
   })
 
   it('says nothing when nobody has a country', () => {
-    expect(jurisdictionRisk(run(), new Map())).toEqual({ tiers: [] })
+    expect(jurisdictionRisk(run(), new Map())).toEqual({ tiers: [], othersLow: false })
   })
 
   it('has no block when everyone is Low', () => {

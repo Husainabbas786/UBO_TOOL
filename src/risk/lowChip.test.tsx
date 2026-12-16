@@ -9,7 +9,7 @@ import { SAMPLE_LINKS } from '../engine/sample'
 import { layoutChart, riskChipWidth } from '../lib/chartLayout'
 import { chart } from '../theme/tokens'
 import { resolveRisk } from './countryRisk'
-import type { CountryMap } from './jurisdiction'
+import { jurisdictionRisk, type CountryMap } from './jurisdiction'
 
 /** WCAG relative luminance of a #RRGGBB colour. */
 function luminance(hex: string): number {
@@ -128,5 +128,65 @@ describe('the Low chip on screen', () => {
     expect(renderToStaticMarkup(<SummaryBlock result={result} countries={LOW} />)).not.toContain(
       'Jurisdiction risk',
     )
+  })
+})
+
+describe('"All other parties: Low." in the Jurisdiction risk block', () => {
+  const result = sample()
+  /** Masood Medium and XYZ Ltd High; Husain, Dinesh, ABC LTD and Jane Doe Low. */
+  const MIXED: CountryMap = new Map([
+    ['masood', 'Panama'],
+    ['xyz ltd', 'Afghanistan'],
+    ['husain', 'United Arab Emirates'],
+    ['dinesh', 'United States'],
+    ['abc ltd', 'United Arab Emirates'],
+    ['jane doe', 'United Arab Emirates'],
+  ])
+
+  /** The block alone: from its heading to the Summary's closing line. */
+  const block = (countries: CountryMap) => {
+    const html = renderToStaticMarkup(<SummaryBlock result={result} countries={countries} />)
+    const start = html.indexOf('Jurisdiction risk')
+    return start < 0 ? '' : html.slice(start, html.indexOf('Considered', start))
+  }
+
+  it('closes the block, once, after the Medium and above parties', () => {
+    const html = block(MIXED)
+    expect(html.match(/All other parties: Low\./g)).toHaveLength(1)
+    expect(html.indexOf('All other parties: Low.')).toBeGreaterThan(html.lastIndexOf('XYZ Ltd'))
+    expect(html.indexOf('All other parties: Low.')).toBeGreaterThan(html.lastIndexOf('Masood'))
+    expect(jurisdictionRisk(result, MIXED).othersLow).toBe(true)
+  })
+
+  it('still lists Medium and above exactly as before, and no Low party by name', () => {
+    const { tiers } = jurisdictionRisk(result, MIXED)
+    expect(tiers.map((tier) => [tier.rating, tier.parties.map((p) => p.name)])).toEqual([
+      ['High', ['XYZ Ltd']],
+      ['Medium', ['Masood']],
+    ])
+    for (const name of ['Husain', 'Dinesh', 'ABC LTD', 'Jane Doe']) {
+      expect(block(MIXED)).not.toContain(name)
+    }
+  })
+
+  it('is left off when nobody is Low', () => {
+    const noneLow: CountryMap = new Map(
+      [...MIXED.keys()].map((key) => [key, key === 'xyz ltd' ? 'Afghanistan' : 'Panama']),
+    )
+    expect(block(noneLow)).toContain('Jurisdiction risk')
+    expect(block(noneLow)).not.toContain('All other parties')
+    expect(jurisdictionRisk(result, noneLow).othersLow).toBe(false)
+  })
+
+  it('is left off when a party has no country, rather than calling them Low', () => {
+    const gap = new Map(MIXED)
+    gap.delete('dinesh')
+    expect(block(gap)).toContain('Jurisdiction risk')
+    expect(block(gap)).not.toContain('All other parties')
+    expect(jurisdictionRisk(result, gap).othersLow).toBe(false)
+  })
+
+  it('adds no block when everyone is Low', () => {
+    expect(block(LOW)).toBe('')
   })
 })

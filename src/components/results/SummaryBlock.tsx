@@ -387,6 +387,11 @@ export function SummaryBlock({
               </div>
             ))}
           </div>
+          {/* Low parties are not listed one by one — the screening table
+              already shows every chip — but the block says they were looked at. */}
+          {jurisdiction.othersLow ? (
+            <p className="mt-2 text-body text-navy">All other parties: Low.</p>
+          ) : null}
         </div>
       ) : null}
 
