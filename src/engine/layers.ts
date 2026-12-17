@@ -29,7 +29,8 @@ export interface LayerStep {
 }
 
 /**
- * Every step, in the same shape the chart draws its arrows:
+ * Every step, in the same shape the chart draws its arrows — which is what the
+ * rows (`partyDepths`) are ranked on:
  *
  * - every link from its owner to the entity — a shareholding, a control-only
  *   row (drawn as a dashed arrow into the company), and a role in a trust,
@@ -38,9 +39,8 @@ export interface LayerStep {
  *   to the nominee who holds the shares for them.
  *
  * This deliberately does not use the beneficial view (`holdingsOf`), which
- * hands the nominee's parcel straight to the nominator: a corporate nominator
- * behind a human nominee is still reached through the nominee, and a corporate
- * nominee is a legal person on the chain like any other shareholder.
+ * hands the nominee's parcel straight to the nominator: that would give the
+ * nominee no row of their own, and put the nominator on the nominee's row.
  */
 export function layerSteps(graph: OwnershipGraph): LayerStep[] {
   const steps: LayerStep[] = []
@@ -52,8 +52,17 @@ export function layerSteps(graph: OwnershipGraph): LayerStep[] {
 }
 
 /**
+ * A step for the walk: `from` sits above `to`, and passing between them costs
+ * `through` on top of what the two parties themselves are worth.
+ */
+interface WalkStep extends LayerStep {
+  through: number
+}
+
+/**
  * The longest chain from each party down to the target, where each party on
- * the chain is worth `weight(key)` and the target is worth 0.
+ * the chain is worth `weight(key)`, each step adds its `through`, and the
+ * target is worth 0.
  *
  * A party with no route down to the target (a second company nobody connects
  * to it, say) has no chain and is left out of the map.
@@ -66,14 +75,11 @@ export function layerSteps(graph: OwnershipGraph): LayerStep[] {
 function longestChains(
   graph: OwnershipGraph,
   targetKey: string,
+  steps: WalkStep[],
   weight: (key: string) => number,
 ): Map<string, number> {
-  const below = new Map<string, string[]>()
-  for (const step of layerSteps(graph)) {
-    const list = below.get(step.from) ?? []
-    if (!list.includes(step.to)) list.push(step.to)
-    below.set(step.from, list)
-  }
+  const below = new Map<string, WalkStep[]>()
+  for (const step of steps) below.set(step.from, [...(below.get(step.from) ?? []), step])
 
   const lengths = new Map<string, number>([[targetKey, 0]])
   const settled = new Set<string>([targetKey])
@@ -85,9 +91,11 @@ function longestChains(
     if (walking.has(key)) return undefined
     walking.add(key)
     let longest: number | undefined
-    for (const next of below.get(key) ?? []) {
-      const length = visit(next)
-      if (length !== undefined && (longest === undefined || length > longest)) longest = length
+    for (const step of below.get(key) ?? []) {
+      const rest = visit(step.to)
+      if (rest === undefined) continue
+      const length = rest + step.through
+      if (longest === undefined || length > longest) longest = length
     }
     walking.delete(key)
     settled.add(key)
@@ -108,7 +116,8 @@ function longestChains(
  * level. The "Layer N" labels are then read off the legal persons on each row.
  */
 export function partyDepths(graph: OwnershipGraph, targetKey: string): Map<string, number> {
-  return longestChains(graph, targetKey, () => 1)
+  const steps = layerSteps(graph).map((step) => ({ ...step, through: 0 }))
+  return longestChains(graph, targetKey, steps, () => 1)
 }
 
 /**
@@ -116,12 +125,24 @@ export function partyDepths(graph: OwnershipGraph, targetKey: string): Map<strin
  * of this file). Only legal persons with a route to the Meydan FZ company are
  * listed: natural persons have no layer, and nor does the company itself.
  *
- * People on a chain are walked through but not counted, so a corporate
- * nominator behind a human nominee is still Layer 1.
+ * A nominator is unwrapped through the one parcel held for it, not through
+ * everything its nominee holds: its step runs to the company that parcel is
+ * in, and costs what the nominee is worth on the way — nothing for a person, a
+ * layer for a company. So a corporate nominator behind a human nominee is
+ * Layer 1 however much else that nominee owns in their own right, and one
+ * behind a corporate nominee is a layer above it.
  */
 export function partyLayers(graph: OwnershipGraph, targetKey: string): Map<string, number> {
   const isLegalPerson = (key: string) => graph.nodeByKey.get(key)?.type === 'company'
-  const chains = longestChains(graph, targetKey, (key) => (isLegalPerson(key) ? 1 : 0))
+  const worth = (key: string) => (isLegalPerson(key) ? 1 : 0)
+  const steps: WalkStep[] = []
+  for (const link of graph.links) {
+    steps.push({ from: link.ownerKey, to: link.entityKey, through: 0 })
+    if (link.nominatorKey !== null) {
+      steps.push({ from: link.nominatorKey, to: link.entityKey, through: worth(link.ownerKey) })
+    }
+  }
+  const chains = longestChains(graph, targetKey, steps, worth)
   const layers = new Map<string, number>()
   for (const [key, layer] of chains) {
     if (key !== targetKey && isLegalPerson(key)) layers.set(key, layer)

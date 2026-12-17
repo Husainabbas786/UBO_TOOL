@@ -99,6 +99,33 @@ describe('layers count legal persons only', () => {
     })
   })
 
+  it('a corporate nominator is unwrapped through its own parcel, not all its nominee holds', () => {
+    // Nadia holds C Ltd's parcel as nominee, and owns D Ltd in her own right.
+    // C Ltd has nothing to do with D Ltd, so it stays Layer 1.
+    const links = [
+      asNominee('Nadia', 50, 'T Co', 'C Ltd', { nominator: 'company' }),
+      owns('D Ltd', 'company', 50, 'T Co'),
+      owns('Nadia', 'individual', 100, 'D Ltd'),
+      owns('Xavier', 'individual', 100, 'C Ltd'),
+    ]
+    expect(layersOf({ links, targetKey: 't co' })).toEqual({
+      byName: { 'C Ltd': 1, 'D Ltd': 1 },
+      total: 1,
+    })
+    // The chart still draws C Ltd above Nadia, who is above D Ltd.
+    expect(depthsOf({ links, targetKey: 't co' })['C Ltd']).toBe(3)
+
+    // The same when the nominee's other holding is control, or a role.
+    const control = [
+      asNominee('Nadia', 50, 'T Co', 'C Ltd', { nominator: 'company' }),
+      owns('D Ltd', 'company', 50, 'T Co'),
+      owns('Omar', 'individual', 100, 'D Ltd'),
+      owns('Nadia', 'individual', 0, 'D Ltd', { ownerIsController: true }),
+      owns('Xavier', 'individual', 100, 'C Ltd'),
+    ]
+    expect(layersOf({ links: control, targetKey: 't co' }).byName['C Ltd']).toBe(1)
+  })
+
   it('a corporate nominee for a corporate nominator: both are layers, nominator above', () => {
     expect(layersOf(CORPORATE_NOMINEE_CASE)).toEqual({
       byName: { 'Nominee Services Ltd': 1, 'Perera Holdings': 2 },
