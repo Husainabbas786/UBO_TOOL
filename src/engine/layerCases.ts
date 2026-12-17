@@ -27,35 +27,43 @@ export function owns(
   }
 }
 
-/** Shares held on paper by `nomineeName` for `nominatorName`. */
+/**
+ * Shares held on paper by `nomineeName` for `nominatorName`. Both are people
+ * unless said otherwise: a company can be either.
+ */
 export function asNominee(
   nomineeName: string,
   percent: number,
   entityName: string,
   nominatorName: string,
+  types: { nominee?: PartyType; nominator?: PartyType } = {},
 ): OwnershipLinkInput {
-  return owns(nomineeName, 'individual', percent, entityName, {
+  return owns(nomineeName, types.nominee ?? 'individual', percent, entityName, {
     ownerIsNominee: true,
     nominatorName,
-    nominatorType: 'individual',
+    nominatorType: types.nominator ?? 'individual',
   })
 }
 
-/** A trust shareholder with the people behind it, each marked a UBO. */
+/**
+ * A trust shareholder with the people behind it. Each is a natural person
+ * marked a UBO unless given a third entry, 'company', for a corporate trustee
+ * and the like, which is never marked one.
+ */
 export function trust(
   name: string,
   percent: number,
   entityName: string,
-  people: Array<[string, RoleHolderInput['role']]>,
+  people: Array<[string, RoleHolderInput['role']] | [string, RoleHolderInput['role'], PartyType]>,
 ): OwnershipLinkInput {
   return owns(name, 'company', percent, entityName, {
     ownerKind: 'trust',
-    roleHolders: people.map(([person, role]) => ({
+    roleHolders: people.map(([person, role, type = 'individual']) => ({
       id: nextId(),
       name: person,
-      type: 'individual',
+      type,
       role,
-      isUbo: true,
+      isUbo: type === 'individual',
     })),
   })
 }
@@ -88,7 +96,10 @@ export const TRUST_CASE: LayerCase = {
   ],
 }
 
-/** A nominee holding: the nominator is drawn one row above the nominee. */
+/**
+ * A nominee holding between two people: the nominator is drawn one row above
+ * the nominee, and neither is a layer.
+ */
 export const NOMINEE_CASE: LayerCase = {
   targetKey: 'abc fz llc',
   links: [
@@ -97,7 +108,10 @@ export const NOMINEE_CASE: LayerCase = {
   ],
 }
 
-/** Husain holds directly (one step) and through XYZ Ltd (two): he is Layer 2. */
+/**
+ * Husain holds directly (one step) and through XYZ Ltd (two), so he is drawn
+ * two rows up. XYZ Ltd is the only legal person: one layer.
+ */
 export const TWO_PATHS_CASE: LayerCase = {
   targetKey: 'abc ltd',
   links: [
@@ -109,8 +123,9 @@ export const TWO_PATHS_CASE: LayerCase = {
 }
 
 /**
- * Three layers, with a trust and a nominee in it: a holding company owned by
- * a trust with its people behind it, and a nominee shareholder beside it.
+ * A trust and a nominee: a holding company owned by a trust with its people
+ * behind it, and a nominee shareholder beside it. Four rows, two layers — the
+ * holding company and the trust.
  */
 export const TRUST_AND_NOMINEE_CASE: LayerCase = {
   targetKey: 'abc fz llc',
@@ -181,5 +196,95 @@ export const LIFTED_CASE: LayerCase = {
     owns('G', 'individual', 33.33, 'C Co'),
     owns('H', 'individual', 33.33, 'C Co'),
     owns('I', 'individual', 33.34, 'C Co'),
+  ],
+}
+
+/**
+ * Althaf's structure (Compliance, 17 Dec): four companies hold 25% each of
+ * ABC LTD. Three are owned outright by a person; the fourth, Dinesh Ltd, by
+ * another company, Anji Ltd, which Anji owns. Two layers: Anji Ltd is Layer 2.
+ */
+export const ALTHAF_CASE: LayerCase = {
+  targetKey: 'abc ltd',
+  links: [
+    owns('Ruchira ltd', 'company', 25, 'ABC LTD'),
+    owns('STEVE LTD', 'company', 25, 'ABC LTD'),
+    owns('Althaf Ltd', 'company', 25, 'ABC LTD'),
+    owns('Dinesh Ltd', 'company', 25, 'ABC LTD'),
+    owns('Ruchira', 'individual', 100, 'Ruchira ltd'),
+    owns('steve', 'individual', 100, 'STEVE LTD'),
+    owns('Althaf', 'individual', 100, 'Althaf Ltd'),
+    owns('Anji Ltd', 'company', 100, 'Dinesh Ltd'),
+    owns('Anji', 'individual', 100, 'Anji Ltd'),
+  ],
+}
+
+/** A company held by people alone, one as a controller: no layers at all. */
+export const PEOPLE_ONLY_CASE: LayerCase = {
+  targetKey: 'abc ltd',
+  links: [
+    owns('Masood', 'individual', 60, 'ABC LTD'),
+    owns('Husain', 'individual', 40, 'ABC LTD'),
+    owns('Rashid', 'individual', 0, 'ABC LTD', { ownerIsController: true }),
+  ],
+}
+
+/** TRUST_CASE with a company as its trustee, owned by a person: two layers. */
+export const CORPORATE_TRUSTEE_CASE: LayerCase = {
+  targetKey: 'abc fz llc',
+  links: [
+    trust('Family Trust', 60, 'ABC FZ LLC', [
+      ['Sara Ali', 'Settlor'],
+      ['Fiduciary Ltd', 'Trustee', 'company'],
+      ['Omar Khan', 'Beneficiary'],
+    ]),
+    owns('Akshay', 'individual', 40, 'ABC FZ LLC'),
+    owns('Zara Fiduciary', 'individual', 100, 'Fiduciary Ltd'),
+  ],
+}
+
+/**
+ * A person holding shares as nominee for a company that a person owns. The
+ * nominee is not a layer; the company behind them is Layer 1.
+ */
+export const CORPORATE_NOMINATOR_CASE: LayerCase = {
+  targetKey: 'abc fz llc',
+  links: [
+    asNominee('White Johnson', 20, 'ABC FZ LLC', 'Perera Holdings', { nominator: 'company' }),
+    owns('Akshay', 'individual', 80, 'ABC FZ LLC'),
+    owns('Dinesh Perera', 'individual', 100, 'Perera Holdings'),
+  ],
+}
+
+/**
+ * A company holding shares as nominee for another company: both are legal
+ * persons to unwrap, so the nominator sits one layer above its nominee.
+ */
+export const CORPORATE_NOMINEE_CASE: LayerCase = {
+  targetKey: 'abc fz llc',
+  links: [
+    asNominee('Nominee Services Ltd', 20, 'ABC FZ LLC', 'Perera Holdings', {
+      nominee: 'company',
+      nominator: 'company',
+    }),
+    owns('Akshay', 'individual', 80, 'ABC FZ LLC'),
+    owns('Dinesh Perera', 'individual', 100, 'Perera Holdings'),
+  ],
+}
+
+/**
+ * A row whose legal persons are on different layers. Perera Holdings is
+ * behind a person holding as its nominee, so it is drawn two rows up but is
+ * only Layer 1; Crest Ltd, on the same row, owns a Layer 1 company and is
+ * Layer 2. That row gets no label.
+ */
+export const MIXED_ROW_CASE: LayerCase = {
+  targetKey: 't co',
+  links: [
+    asNominee('Akshay', 50, 'T Co', 'Perera Holdings', { nominator: 'company' }),
+    owns('Dinesh Perera', 'individual', 100, 'Perera Holdings'),
+    owns('B Ltd', 'company', 50, 'T Co'),
+    owns('Crest Ltd', 'company', 100, 'B Ltd'),
+    owns('Yan', 'individual', 100, 'Crest Ltd'),
   ],
 }

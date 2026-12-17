@@ -160,15 +160,19 @@ function describeGroup(group: RelatedPartyGroup, threshold: number): string {
 }
 
 /**
- * The line that closes the Summary: what was considered, and how deep it goes.
- * The layer count feeds the ERP risk rating, so it is stated here in words as
- * well as on the chart.
+ * The line that closes the Summary: what was considered, and how many
+ * corporate layers stand between the company and the people behind it. The
+ * layer count feeds the ERP risk rating, so it is stated here in words as well
+ * as on the chart. A company held by people alone has none, and says so.
  */
 export function closingLine(result: CalculationResult): string {
   const layers = result.layerCount
-  return `Considered ${result.entityCount} entities and ${result.pathCount} ownership paths across ${layers} ${
-    layers === 1 ? 'layer' : 'layers'
-  }. Multiple paths for the same owner are aggregated.`
+  const considered = `Considered ${result.entityCount} entities and ${result.pathCount} ownership paths`
+  const depth =
+    layers === 0
+      ? ', with no corporate layers'
+      : ` across ${layers} ${layers === 1 ? 'layer' : 'layers'}`
+  return `${considered}${depth}. Multiple paths for the same owner are aggregated.`
 }
 
 export function SummaryBlock({

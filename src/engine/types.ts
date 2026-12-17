@@ -482,9 +482,10 @@ export interface CalculationResult {
   /** Total paths considered, for the summary note. */
   pathCount: number
   /**
-   * How many layers the structure has: the longest chain of steps from any
-   * party down to the target (see engine/layers). Feeds the ERP risk rating;
-   * management never counts.
+   * How many layers the structure has: the most legal persons on any chain
+   * from the natural persons down to the target (see engine/layers). 0 when
+   * the target is held by people alone. Feeds the ERP risk rating; natural
+   * persons and management never count.
    */
   layerCount: number
 }

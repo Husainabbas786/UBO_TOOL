@@ -4,11 +4,12 @@ import { asNominee, owns, trust } from '../engine/layerCases'
 import { layoutChart } from './chartLayout'
 
 /**
- * Every party on its own layer's row, across a few hundred generated
- * structures: chains of companies, nominees, trusts with people behind them,
- * companies whose owners were never entered, and a second company nobody
- * connects to the Meydan FZ company — the case that can pull a party off its
- * row if the layered arrows are not held (see rankingFor in chartLayout).
+ * Every party on its own row, and every row label true, across a few hundred
+ * generated structures: chains of companies, nominees (some for a company),
+ * trusts with people behind them, companies whose owners were never entered,
+ * and a second company nobody connects to the Meydan FZ company — the case
+ * that can pull a party off its row if the ranked arrows are not held (see
+ * rankingFor in chartLayout).
  *
  * Seeded, so a failure names a structure that can be rebuilt exactly.
  */
@@ -52,7 +53,10 @@ function randomStructure(seed: number): OwnershipLinkInput[] {
       left -= percent
       const isCompany = owner.startsWith('Co')
       if (!isCompany && random() < 0.15) {
-        links.push(asNominee(owner, percent, company, `Nominator ${seed}-${position}`))
+        const nominator = random() < 0.4 ? 'company' : 'individual'
+        links.push(
+          asNominee(owner, percent, company, `Nominator ${seed}-${position}`, { nominator }),
+        )
       } else if (isCompany && random() < 0.15 && !trusts.has(owner)) {
         trusts.add(owner)
         links.push(trust(`Trust ${owner}`, percent, company, [[`Settlor ${owner}`, 'Settlor']]))
@@ -64,8 +68,8 @@ function randomStructure(seed: number): OwnershipLinkInput[] {
   return links
 }
 
-describe('layers on generated structures', () => {
-  it('puts every party with a layer on that layer’s row, and labels every row', () => {
+describe('rows and layers on generated structures', () => {
+  it('puts every party on its own row, and every label is true for its row', () => {
     const misplaced: string[] = []
     let checked = 0
 
@@ -82,15 +86,33 @@ describe('layers on generated structures', () => {
 
       const layout = layoutChart(result)
       const { rows } = layout.layers
-      if (rows.length !== result.layerCount + 1) {
-        misplaced.push(`seed ${seed}: ${rows.length} row labels for ${result.layerCount} layers`)
+      const topRow = Math.max(...layout.nodes.map((node) => node.row ?? 0))
+      if (rows.length !== topRow + 1) {
+        misplaced.push(`seed ${seed}: ${rows.length} rows listed for ${topRow + 1} drawn`)
         continue
       }
+      if (layout.layers.total !== result.layerCount) {
+        misplaced.push(`seed ${seed}: badge ${layout.layers.total}, result ${result.layerCount}`)
+      }
       for (const node of layout.nodes) {
-        if (node.layer === null) continue
-        const row = rows.find((candidate) => candidate.layer === node.layer)!
+        if (node.row === null) continue
+        const row = rows.find((candidate) => candidate.row === node.row)!
         if (Math.abs(node.y + node.height / 2 - row.centreY) > 1) {
-          misplaced.push(`seed ${seed}: ${node.name} off Layer ${node.layer}`)
+          misplaced.push(`seed ${seed}: ${node.name} off row ${node.row}`)
+        }
+      }
+      for (const row of rows) {
+        if (row.row === 0) continue
+        const legal = layout.nodes.filter((node) => node.row === row.row && node.layer !== null)
+        const layersHere = new Set(legal.map((node) => node.layer))
+        const expected =
+          legal.length === 0
+            ? 'Natural persons'
+            : layersHere.size === 1
+              ? `Layer ${legal[0]!.layer}`
+              : null
+        if (row.text !== expected) {
+          misplaced.push(`seed ${seed}: row ${row.row} reads ${row.text}, expected ${expected}`)
         }
       }
     }

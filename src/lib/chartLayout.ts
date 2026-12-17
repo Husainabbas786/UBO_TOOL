@@ -4,6 +4,7 @@ import {
   entityKindLabel,
   formatPercent,
   isNonCommercial,
+  partyDepths,
   partyLayers,
   type CalculationResult,
   type EntityKind,
@@ -42,9 +43,17 @@ export interface ChartNode {
   /** Second line in the box: the target's label, the kind, or the effective %. */
   subLabel: string | null
   /**
-   * Steps from this party down to the Meydan FZ company (see engine/layers),
-   * which is also the row it is drawn on. Null for management, and for a party
-   * with no route to the company.
+   * The row this party is drawn on: the most steps from it down to the Meydan
+   * FZ company (engine/layers, `partyDepths`), people included, so that every
+   * arrow runs downwards. Null for management, and for a party with no route to
+   * the company.
+   */
+  row: number | null
+  /**
+   * The party's layer, for a legal person: how many legal persons stand on the
+   * longest chain from it down to the Meydan FZ company, itself included
+   * (engine/layers, `partyLayers`). Null for natural persons, who are never a
+   * layer, for the Meydan FZ company itself, and for management.
    */
   layer: number | null
   x: number
@@ -89,23 +98,38 @@ export interface ChartRect {
   height: number
 }
 
-/** "Layer 2" at the left of a row, or "Meydan FZ company" on the bottom one. */
+/**
+ * One row of the chart, with the label at its left: "Layer 2", "Natural
+ * persons", or "Meydan FZ company" on the bottom one.
+ */
 export interface ChartRowLabel extends ChartRect {
-  layer: number
-  text: string
+  /** Which row: 0 is the Meydan FZ company's, counting up (see ChartNode.row). */
+  row: number
+  /**
+   * The layer every legal person on this row shares. Null on the bottom row, on
+   * a row of natural persons only, and on a row whose legal persons are on
+   * different layers.
+   */
+  layer: number | null
+  /**
+   * What the label says, or null when the row gets no label because its legal
+   * persons are on different layers. Such a row is still listed, with no width,
+   * so every party can be matched to its row.
+   */
+  text: string | null
   /** The row's centre line, where every party on the row is centred too. */
   centreY: number
 }
 
 export interface ChartLayers {
-  /** The structure's total — the highest layer of any party. */
+  /** The structure's total — the highest layer of any legal person, or 0. */
   total: number
   /** "Layers: 2", top left of the chart. */
   badge: ChartRect & { text: string }
   /**
-   * One label per row, bottom row first. Empty only if the drawing could not
-   * put every party on its own layer's row (a loop in the drawn arrows): a
-   * label is never drawn unless it is true for everybody on its row.
+   * One entry per row, bottom row first. Empty only if the drawing could not
+   * put every party on its own row (a loop in the drawn arrows): a label is
+   * never drawn unless it is true for everybody on its row.
    */
   rows: ChartRowLabel[]
 }
@@ -194,36 +218,51 @@ export const ROW_LABEL_FONT_SIZE = 11
 export const ROW_LABEL_HEIGHT = 14
 const ROW_LABEL_GAP = 24
 
-/** The text at the left of a row. */
-export function rowLabelText(layer: number): string {
-  return layer === 0 ? 'Meydan FZ company' : `Layer ${layer}`
+/**
+ * The label at the left of a row, from the layers of the legal persons on it.
+ *
+ * The bottom row is the Meydan FZ company's. A row with no legal person on it
+ * holds natural persons only, who are never a layer. Otherwise the row is
+ * "Layer N" when every legal person on it is on Layer N, and gets no label when
+ * they disagree — a corporate nominator behind a human nominee can share a row
+ * with a company one layer up — because a label must be true for the whole row.
+ */
+export function rowLabel(
+  row: number,
+  legalLayers: readonly number[],
+): { text: string | null; layer: number | null } {
+  if (row === 0) return { text: 'Meydan FZ company', layer: null }
+  if (legalLayers.length === 0) return { text: 'Natural persons', layer: null }
+  const layer = legalLayers[0]!
+  if (legalLayers.some((other) => other !== layer)) return { text: null, layer: null }
+  return { text: `Layer ${layer}`, layer }
 }
 
 /**
  * How dagre should rank one arrow.
  *
  * `minlen` is the number of rows the arrow spans, so every arrow between two
- * parties with layers can be drawn at exactly that length and every party
- * lands on its own layer's row. An arrow touching a party with no layer (a
- * company nobody connects to the Meydan FZ company) has no such claim and
- * keeps dagre's default.
+ * parties with a row can be drawn at exactly that length and every party
+ * lands on its own row. An arrow touching a party with no row (a company
+ * nobody connects to the Meydan FZ company) has no such claim and keeps
+ * dagre's default.
  *
- * `weight` makes those layered arrows the ones dagre will not stretch. Its
- * ranking shortens the total length of all arrows, so an unlayered company
- * owned from two different layers would otherwise pull the lower owner up off
+ * `weight` makes those ranked arrows the ones dagre will not stretch. Its
+ * ranking shortens the total length of all arrows, so an unconnected company
+ * owned from two different rows would otherwise pull the lower owner up off
  * its row to shorten its own arrows. Weighted above the number of arrows in
- * the chart, stretching a layered arrow always costs more than everything the
- * unlayered ones could save. When every arrow is layered they all carry the
- * same weight, which leaves dagre's ordering exactly as it was.
+ * the chart, stretching a ranked arrow always costs more than everything the
+ * others could save. When every arrow is ranked they all carry the same
+ * weight, which leaves dagre's ordering exactly as it was.
  */
 function rankingFor(
-  layers: ReadonlyMap<string, number>,
+  depths: ReadonlyMap<string, number>,
   from: string,
   to: string,
   arrowCount: number,
 ): { minlen: number; weight: number } {
-  const top = layers.get(from)
-  const bottom = layers.get(to)
+  const top = depths.get(from)
+  const bottom = depths.get(to)
   if (top === undefined || bottom === undefined) return { minlen: 1, weight: 1 }
   return { minlen: Math.max(1, top - bottom), weight: arrowCount + 1 }
 }
@@ -489,11 +528,11 @@ function pairEdges(result: CalculationResult): PairEdge[] {
 }
 
 /**
- * Positions the ownership graph top-down with dagre, one row per layer: the
+ * Positions the ownership graph top-down with dagre, one row per step: the
  * Meydan FZ company on the bottom row, its direct shareholders on the row
- * above, and so on up. Each party's row is its layer, worked out by the engine
- * (engine/layers), so the "Layer N" label at the left of a row is true for
- * everybody drawn on it.
+ * above, and so on up. Each party's row is its depth, worked out by the engine
+ * (engine/layers), and each row's label is read off the layers of the legal
+ * persons on it, so a label is true for everybody drawn on its row.
  *
  * No ownership maths happens here: every percentage comes from the engine's
  * result, and every node comes from the engine's de-duplicated graph.
@@ -527,12 +566,13 @@ export function layoutChart(
   const edgeList = pairEdges(result)
 
   /*
-   * Each party's layer, worked out from the graph — never read back from the
-   * drawing. The drawing is then made to agree with it (see rankingFor).
-   * Left to its own ranking, dagre will lift a direct shareholder up to the
-   * row of a party three layers up when that shortens enough arrows, and the
-   * row labels would then be wrong.
+   * Each party's row and layer, worked out from the graph — never read back
+   * from the drawing. The drawing is then made to agree with the rows (see
+   * rankingFor). Left to its own ranking, dagre will lift a direct shareholder
+   * up to the row of a party three steps up when that shortens enough arrows,
+   * and the row labels would then be wrong.
    */
+  const depths = partyDepths(result.graph, result.target.key)
   const layers = partyLayers(result.graph, result.target.key)
   const totalLayers = countLayers(layers)
 
@@ -619,7 +659,7 @@ export function layoutChart(
         width,
         height: LABEL_HEIGHT,
         labelpos: 'c',
-        ...rankingFor(layers, edge.ownerKey, edge.entityKey, edgeList.length),
+        ...rankingFor(depths, edge.ownerKey, edge.entityKey, edgeList.length),
       },
       edge.name,
     )
@@ -752,44 +792,51 @@ export function layoutChart(
   }
 
   /*
-   * The row labels, at the centre line dagre gave each layer's row.
+   * The row labels, at the centre line dagre gave each row.
    *
    * Read from where the parties actually landed and checked, not assumed:
-   * every party on a layer must share one centre line, and each layer must sit
+   * every party on a row must share one centre line, and each row must sit
    * above the one below it. If the drawing ever disagrees — which rankingFor
    * rules out unless the drawn arrows loop, as with two people each holding
    * shares as nominee for the other — the labels are left off rather than
    * drawn wrong. The badge's count still stands.
    */
   const rowCentre = new Map<number, number>()
+  const rowLayers = new Map<number, number[]>()
   let rowsTrue = true
+  let topRow = 0
   for (const node of result.graph.nodes) {
-    const layer = layers.get(node.key)
-    if (layer === undefined) continue
+    const row = depths.get(node.key)
+    if (row === undefined) continue
+    topRow = Math.max(topRow, row)
     const centre = graph.node(node.key).y
-    const seen = rowCentre.get(layer)
-    if (seen === undefined) rowCentre.set(layer, centre)
+    const seen = rowCentre.get(row)
+    if (seen === undefined) rowCentre.set(row, centre)
     else if (Math.abs(seen - centre) > 0.5) rowsTrue = false
+    const layer = layers.get(node.key)
+    if (layer !== undefined) rowLayers.set(row, [...(rowLayers.get(row) ?? []), layer])
   }
-  for (let layer = 1; layer <= totalLayers; layer += 1) {
-    const here = rowCentre.get(layer)
-    const below = rowCentre.get(layer - 1)
+  for (let row = 1; row <= topRow; row += 1) {
+    const here = rowCentre.get(row)
+    const below = rowCentre.get(row - 1)
     if (here === undefined || below === undefined || here >= below) rowsTrue = false
   }
 
   const rawRows = rowsTrue
     ? [...rowCentre.entries()]
         .sort(([a], [b]) => a - b)
-        .map(([layer, centre]) => {
-          const text = rowLabelText(layer)
-          return { layer, text, centre, width: Math.ceil(textWidth(text, ROW_LABEL_FONT_SIZE)) }
+        .map(([row, centre]) => {
+          const { text, layer } = rowLabel(row, rowLayers.get(row) ?? [])
+          const width = text === null ? 0 : Math.ceil(textWidth(text, ROW_LABEL_FONT_SIZE))
+          return { row, layer, text, centre, width }
         })
     : []
-  const labelColumn = rawRows.reduce((widest, row) => Math.max(widest, row.width), 0)
+  const labelled = rawRows.filter((row) => row.text !== null)
+  const labelColumn = labelled.reduce((widest, row) => Math.max(widest, row.width), 0)
   const labelLeft = Number.isFinite(minX)
-    ? minX - (rawRows.length > 0 ? labelColumn + ROW_LABEL_GAP : 0)
+    ? minX - (labelled.length > 0 ? labelColumn + ROW_LABEL_GAP : 0)
     : 0
-  for (const row of rawRows) {
+  for (const row of labelled) {
     extend(
       labelLeft,
       row.centre - ROW_LABEL_HEIGHT / 2,
@@ -820,6 +867,7 @@ export function layoutChart(
       isTarget: node.key === result.target.key,
       isUbo: uboKeys.has(node.key),
       isManagement: false,
+      row: depths.get(node.key) ?? null,
       layer: layers.get(node.key) ?? null,
       badges: box.badges,
       country: box.country,
@@ -843,6 +891,7 @@ export function layoutChart(
       isTarget: false,
       isUbo: false,
       isManagement: true,
+      row: null,
       layer: null,
       badges: [],
       country: box.place.country,
@@ -884,6 +933,7 @@ export function layoutChart(
   })
 
   const rows: ChartRowLabel[] = rawRows.map((row) => ({
+    row: row.row,
     layer: row.layer,
     text: row.text,
     x: snap(labelLeft + shiftX),

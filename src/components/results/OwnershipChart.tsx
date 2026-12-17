@@ -101,8 +101,10 @@ function RiskChipSvg({ risk, x, baseline }: { risk: DisplayRisk; x: number; base
 }
 
 /**
- * "Layers: 2" at the top left, and a label at the left of each row. Both are
- * drawn inside the SVG in literal hex, so they go out with every PNG and PDF.
+ * "Layers: 2" at the top left, and a label at the left of each row — "Layer N",
+ * "Natural persons" or "Meydan FZ company". Both are drawn inside the SVG in
+ * literal hex, so they go out with every PNG and PDF. A row whose legal persons
+ * are on different layers has no text, and nothing is drawn for it.
  */
 function LayerMarks({ layers }: { layers: ChartLayers }) {
   const { badge, rows } = layers
@@ -131,19 +133,21 @@ function LayerMarks({ layers }: { layers: ChartLayers }) {
           {badge.text}
         </text>
       </g>
-      {rows.map((row) => (
-        <text
-          key={row.layer}
-          data-layer-row={row.layer}
-          x={row.x}
-          y={row.centreY + 4}
-          fontSize={ROW_LABEL_FONT_SIZE}
-          fontWeight={500}
-          fill={tone.rowLabel}
-        >
-          {row.text}
-        </text>
-      ))}
+      {rows.map((row) =>
+        row.text === null ? null : (
+          <text
+            key={row.row}
+            data-layer-row={row.row}
+            x={row.x}
+            y={row.centreY + 4}
+            fontSize={ROW_LABEL_FONT_SIZE}
+            fontWeight={500}
+            fill={tone.rowLabel}
+          >
+            {row.text}
+          </text>
+        ),
+      )}
     </g>
   )
 }
