@@ -2,8 +2,10 @@ import {
   TOTAL_TOLERANCE,
   buildGraph,
   isRoleValid,
+  ownersOf,
   type EntityKind,
   type ManagementPersonInput,
+  type OwnershipGraph,
   type OwnershipLinkInput,
   type PartyType,
   type RelatedPartyLinkInput,
@@ -192,7 +194,10 @@ export function isManagementRowDirty(row: ManagementRowState): boolean {
  * rule that has to be satisfied before Calculate will run.
  *
  * A trust, foundation or NPO is never suggested: it has no shares, so it can
- * never reach 100% and would hold the prompt there for ever.
+ * never reach 100% and would hold the prompt there for ever. Nor is a company
+ * that only ever holds shares as somebody's nominee, until someone starts
+ * entering its owners: the people behind that holding are its nominator's, so
+ * its own owners are not asked for (see holdsOnlyAsNominee).
  *
  * Returns null when everything entered so far already totals 100%.
  */
@@ -217,8 +222,34 @@ export function nextCompanyToComplete(
     ...companies.filter((node) => node.key !== targetKey),
   ]
 
-  const open = ordered.find((node) => (totals.get(node.key) ?? 0) < 100 - TOTAL_TOLERANCE)
+  const open = ordered.find(
+    (node) =>
+      (totals.get(node.key) ?? 0) < 100 - TOTAL_TOLERANCE &&
+      !(holdsOnlyAsNominee(graph, node.key) && ownersOf(graph, node.key).length === 0),
+  )
   return open?.name ?? null
+}
+
+/**
+ * The party appears in the structure only as a nominee: every shareholding it
+ * holds, it holds in its own name for somebody else, and it is nobody's
+ * nominator and holds no role in a trust, foundation or NPO.
+ *
+ * Its owners do not have to be entered. Drilling down a nominee holding means
+ * finding who it is held for — the nominator, who is required in their own
+ * right — not who owns the nominee. If its owners are entered anyway, the 100%
+ * rule applies to them as to any company.
+ */
+export function holdsOnlyAsNominee(graph: OwnershipGraph, key: string): boolean {
+  let nominee = false
+  for (const link of graph.links) {
+    if (link.nominatorKey === key) return false
+    if (link.ownerKey !== key) continue
+    // A holding in its own right, a control row or a role.
+    if (link.nominatorKey === null) return false
+    nominee = true
+  }
+  return nominee
 }
 
 /** True until the agent has named a single company, when we still have to ask. */

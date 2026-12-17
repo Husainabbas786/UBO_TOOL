@@ -7,7 +7,7 @@ import {
   type OwnershipGraph,
   type ValidationIssue,
 } from '../engine'
-import { isRowDirty, type LinkRowState } from './rows'
+import { holdsOnlyAsNominee, isRowDirty, type LinkRowState } from './rows'
 
 /**
  * A legal person nobody has been entered behind.
@@ -48,6 +48,10 @@ export interface UnresolvedParty {
  * row's own errors take over, so a company at 60% is never reported here too.
  * A control-only row or a role is not a shareholding, so neither counts.
  *
+ * A company that only ever appears as a nominee is not asked for its owners:
+ * the people behind a nominee holding are found through its nominator, who is
+ * checked in their own right (see holdsOnlyAsNominee).
+ *
  * `errors` is the engine's validation, used only to tell a finished row from
  * one still being typed.
  */
@@ -79,6 +83,7 @@ export function unresolvedParties(
     }
 
     if (ownersOf(graph, node.key).length > 0) continue
+    if (holdsOnlyAsNominee(graph, node.key)) continue
     const context = shareholderRow(rows, node.key) ? '' : roleContext(graph, node.key)
     unresolved.push({
       key: node.key,
@@ -126,8 +131,9 @@ function shareholderRow(rows: LinkRowState[], key: string): boolean {
 
 /**
  * Where a party that is not anybody's shareholder comes from, so the agent can
- * find it: " (Trustee of XYZ TRUST)" for a corporate role-holder, " (Nominator
- * behind Akshay)" for a company the shares are held for.
+ * find it: " (Trustee of XYZ TRUST)" for a corporate role-holder, and
+ * " (beneficial owner behind nominee Akshay)" for a company shares are held
+ * for — the Summary's own words for a nominee arrangement.
  */
 function roleContext(graph: OwnershipGraph, key: string): string {
   const nameOf = (other: string) => graph.nodeByKey.get(other)?.name ?? other
@@ -139,7 +145,9 @@ function roleContext(graph: OwnershipGraph, key: string): string {
     if (link.isRole && link.ownerKey === key) {
       add(`${link.role ?? 'Role-holder'} of ${nameOf(link.entityKey)}`)
     }
-    if (link.nominatorKey === key) add(`Nominator behind ${nameOf(link.ownerKey)}`)
+    if (link.nominatorKey === key) {
+      add(`beneficial owner behind nominee ${nameOf(link.ownerKey)}`)
+    }
   }
   return places.length === 0 ? '' : ` (${places.join(', ')})`
 }

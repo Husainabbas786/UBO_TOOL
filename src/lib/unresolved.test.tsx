@@ -65,6 +65,16 @@ function check(rows: LinkRowState[], targetKey: string) {
 
 const reasons = (parties: UnresolvedParty[]) => parties.map((party) => party.reason)
 
+/** A company holding shares in its own name as nominee for a person. */
+function companyNominee(percent: number, entityName: string): LinkRowState {
+  return row('Nominee Services Ltd', percent, entityName, {
+    ...company,
+    ownerIsNominee: true,
+    nominatorName: 'Dinesh Perera',
+    nominatorType: 'individual',
+  })
+}
+
 describe('a legal person with nobody entered behind it blocks Calculate', () => {
   it('a company shareholder with no owners, at 5%, blocks and is named', () => {
     const { unresolved, shown, canCalculate, validation } = check(
@@ -170,7 +180,7 @@ describe('a legal person with nobody entered behind it blocks Calculate', () => 
     const blocked = check([row('althaf', 60, 'abc ltd'), nomineeRow], 'abc ltd')
     expect(blocked.canCalculate).toBe(false)
     expect(reasons(blocked.shown)).toEqual([
-      'Perera Holdings (Nominator behind Akshay): owners not entered. Add who owns Perera Holdings.',
+      'Perera Holdings (beneficial owner behind nominee Akshay): owners not entered. Add who owns Perera Holdings.',
     ])
     expect(blocked.shown[0]!.chip).toBe('Perera Holdings: owners not entered')
 
@@ -179,6 +189,77 @@ describe('a legal person with nobody entered behind it blocks Calculate', () => 
       'abc ltd',
     )
     expect(owned.canCalculate).toBe(true)
+  })
+
+  it('a company nominee with no owners, holding for a person, does not block', () => {
+    const { unresolved, validation, canCalculate } = check(
+      [row('althaf', 80, 'abc ltd'), companyNominee(20, 'abc ltd')],
+      'abc ltd',
+    )
+    expect(validation.ok).toBe(true)
+    expect(unresolved).toEqual([])
+    expect(canCalculate).toBe(true)
+    // Nor does the next row get pointed at it.
+    const rows = [row('althaf', 80, 'abc ltd'), companyNominee(20, 'abc ltd')]
+    expect(nextCompanyToComplete(rows, 'abc ltd')).toBeNull()
+  })
+
+  it('the same company also holding 10% in its own right does block', () => {
+    const { shown, canCalculate } = check(
+      [
+        row('althaf', 70, 'abc ltd'),
+        companyNominee(20, 'abc ltd'),
+        row('Nominee Services Ltd', 10, 'abc ltd', company),
+      ],
+      'abc ltd',
+    )
+    expect(canCalculate).toBe(false)
+    expect(reasons(shown)).toEqual([
+      'Nominee Services Ltd: owners not entered. Add who owns Nominee Services Ltd.',
+    ])
+  })
+
+  it('a company nominee that is also a nominator or a role-holder does block', () => {
+    const alsoNominator = check(
+      [
+        row('althaf', 60, 'abc ltd'),
+        companyNominee(20, 'abc ltd'),
+        row('Akshay', 20, 'abc ltd', {
+          ownerIsNominee: true,
+          nominatorName: 'Nominee Services Ltd',
+          nominatorType: 'company',
+        }),
+      ],
+      'abc ltd',
+    )
+    expect(alsoNominator.unresolved.map((party) => party.key)).toEqual(['nominee services ltd'])
+
+    const alsoTrustee = check(
+      [
+        row('althaf', 50, 'abc ltd'),
+        companyNominee(20, 'abc ltd'),
+        trustRow('XYZ TRUST', 30, 'abc ltd', [
+          person('Nominee Services Ltd', 'Trustee', 'company'),
+        ]),
+      ],
+      'abc ltd',
+    )
+    expect(alsoTrustee.unresolved.map((party) => party.key)).toEqual(['nominee services ltd'])
+  })
+
+  it('a company nominee whose owners are entered anyway still answers to the 100% rule', () => {
+    const rows = [
+      row('althaf', 80, 'abc ltd'),
+      companyNominee(20, 'abc ltd'),
+      row('Zed', 60, 'Nominee Services Ltd'),
+    ]
+    const { unresolved, validation, canCalculate } = check(rows, 'abc ltd')
+    expect(unresolved).toEqual([])
+    expect(validation.errors.map((issue) => issue.message)).toContain(
+      'Nominee Services Ltd: owners total 60%, 40% missing',
+    )
+    expect(canCalculate).toBe(false)
+    expect(nextCompanyToComplete(rows, 'abc ltd')).toBe('Nominee Services Ltd')
   })
 
   it('a corporate trustee with no owners blocks', () => {
