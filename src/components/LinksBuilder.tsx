@@ -1,7 +1,7 @@
 import { MAX_LINKS, type EntityKind, type ValidationIssue } from '../engine'
 import type { LinkRowState } from '../lib/rows'
 import type { CountryMap } from '../risk/jurisdiction'
-import { CompanyTotals, type CompanyTotal } from './CompanyTotals'
+import { CompanyTotals, type CompanyTotal, type MissingBehind } from './CompanyTotals'
 import { LinkRow } from './LinkRow'
 import { Button } from './ui'
 
@@ -12,6 +12,8 @@ interface LinksBuilderProps {
   /** Row ids the user has not touched yet, shown as a neutral note. */
   incompleteRowIds: Set<string>
   companyTotals: CompanyTotal[]
+  /** Legal persons with nobody entered behind them, once their row is finished. */
+  missingBehind: MissingBehind[]
   /** Issues that belong to a party rather than a row, e.g. type conflicts. */
   partyIssues: ValidationIssue[]
   /** What an empty company field should ask for, given what is entered so far. */
@@ -31,6 +33,7 @@ export function LinksBuilder({
   issuesByRow,
   incompleteRowIds,
   companyTotals,
+  missingBehind,
   partyIssues,
   entityPlaceholder,
   ownerKinds,
@@ -77,7 +80,7 @@ export function LinksBuilder({
 
       <div className="border-t border-line pt-5">
         <p className="mb-2 text-h4 font-medium text-navy">Owner totals per company</p>
-        <CompanyTotals totals={companyTotals} />
+        <CompanyTotals totals={companyTotals} missing={missingBehind} />
         {partyIssues.length > 0 ? (
           <ul className="mt-3 space-y-1">
             {partyIssues.map((issue) => (

@@ -46,6 +46,7 @@ import {
   setPartyCountry,
   type CountryEntries,
 } from './lib/countries'
+import { unresolvedParties } from './lib/unresolved'
 import { Button, Card } from './components/ui'
 
 export default function App() {
@@ -184,10 +185,27 @@ export default function App() {
     ok: Math.abs(company.total - 100) <= TOTAL_TOLERANCE + 1e-9,
   }))
 
+  /*
+   * Every legal person has to be drilled down to the people behind it: a
+   * company needs its owners, a trust its people. Shown once the row naming it
+   * is finished, so a row still being typed keeps its neutral hint; Calculate
+   * is held either way.
+   */
+  const unresolved = useMemo(
+    () => unresolvedParties(rows, graph, targetKey, validation.errors),
+    [rows, graph, targetKey, validation.errors],
+  )
+  const shownUnresolved = unresolved.filter((party) => party.shown)
+
   const reasons = anyRowDirty
-    ? [...blockingReasons(validation.errors, rows, incompleteRowIds), ...countryReasons]
+    ? [
+        ...blockingReasons(validation.errors, rows, incompleteRowIds),
+        ...shownUnresolved.map((party) => party.reason),
+        ...countryReasons,
+      ]
     : []
-  const canCalculate = validation.ok && targetKey !== null && countryReasons.length === 0
+  const canCalculate =
+    validation.ok && targetKey !== null && countryReasons.length === 0 && unresolved.length === 0
 
   /*
    * Guide the agent through one company at a time.
@@ -359,6 +377,7 @@ export default function App() {
             issuesByRow={issuesByRow}
             incompleteRowIds={anyRowDirty ? incompleteRowIds : new Set<string>()}
             companyTotals={totalsWithStatus}
+            missingBehind={shownUnresolved}
             partyIssues={partyIssues}
             entityPlaceholder={entityPlaceholder}
             ownerKinds={ownerKinds}
